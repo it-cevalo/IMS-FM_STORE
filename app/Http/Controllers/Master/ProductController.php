@@ -9,6 +9,7 @@ use App\Models\MproductType;
 use App\Models\MproductUnit;
 use App\Models\MWarehouse;
 use App\Models\MproductStock;
+use App\Models\TProductNameHistory;
 use Yajra\DataTables\Facades\DataTables;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -33,6 +34,23 @@ class ProductController extends Controller
         $user = Auth::user();
         if (!$user) return 'Guest';
         return $user->username ?? $user->name ?? "ID:{$user->id}";
+    }
+
+    private function isOwner($user): bool
+    {
+        return $user && $user->role && strtolower((string) $user->role->name) === 'owner';
+    }
+
+    /**
+     * Hanya Owner & SUPERADMIN yang boleh mengubah nama barang.
+     * Dipakai untuk mengunci input di form sekaligus menolak di sisi server.
+     */
+    private function canRenameProduct(): bool
+    {
+        $user = Auth::user();
+        if (!$user) return false;
+
+        return strtoupper((string) $user->position) === 'SUPERADMIN' || $this->isOwner($user);
     }
 
     /**
@@ -60,10 +78,10 @@ class ProductController extends Controller
             ->addColumn('uom', fn($row) => $row->product_unit->nama_unit ?? '-')
 
             ->addColumn('action', function ($row) {
-                $role = auth()->user()->position;
+                $user = auth()->user();
                 $btn = '';
 
-                if (in_array($role, ['MANAGER', 'SUPERADMIN', 'PURCHASING'])) {
+                if (in_array($user->position, ['MANAGER', 'SUPERADMIN', 'PURCHASING']) || $this->isOwner($user)) {
                     $btn .= '<a href="'.route('product.edit', $row->id).'" class="btn btn-warning btn-sm">
                                 <i class="fa fa-edit"></i>
                             </a>';
@@ -415,11 +433,19 @@ class ProductController extends Controller
             'Y' => 'Yes',
             'N' => 'No'
         ];
-    
+
+        $can_rename = $this->canRenameProduct();
+
+        // Riwayat perubahan nama, terbaru di atas
+        $name_histories = TProductNameHistory::where('id_product', $products->id)
+            ->orderBy('id', 'desc')
+            ->get();
+
         return view('pages.master.product.product_master.product_edit', compact(
-            'products', 'product_type', 'product_unit', 'flag_active', 'msku'
+            'products', 'product_type', 'product_unit', 'flag_active', 'msku',
+            'can_rename', 'name_histories'
         ));
-    }    
+    }
 
     /**
      * Update the specified resource in storage.
@@ -433,34 +459,78 @@ class ProductController extends Controller
         $this->masterLog('UBAH_PRODUK', "User: {$this->actor()} | ID: {$id} | Status: PROCESS");
 
         try {
-            // Validate user input
-            $this->validate($request, [
+            $rules = [
                 'id_type'           => 'required',
                 'id_unit'           => 'required',
                 'stock_minimum'     => 'required',
                 'flag_active'       => 'required'
-            ], [
+            ];
+            $messages = [
                 'id_type.required'          => 'Tipe produk wajib diisi.',
                 'id_unit.required'          => 'Satuan produk wajib diisi.',
                 'stock_minimum.required'    => 'Stok minimal wajib diisi.',
                 'flag_active.required'      => 'Status aktif wajib diisi.'
-            ]);
+            ];
 
             $product = Mproduct::findOrFail($id);
 
-            $product->update([
-                'id_type'           => $request->id_type,
-                'id_unit'           => $request->id_unit,
-                'harga_beli'        => 0,
-                'harga_jual'        => 0,
-                'stock_minimum'     => $request->stock_minimum,
-                'flag_active'       => $request->flag_active
-            ]);
+            // Nama barang hanya ikut diproses bila user memang berhak.
+            // Kalau tidak berhak, nilai lama dipertahankan apa pun isi request-nya.
+            $canRename = $this->canRenameProduct();
+            $namaLama  = $product->nama_barang;
+            $namaBaru  = $canRename ? trim((string) $request->nama_barang) : $namaLama;
+            $isRename  = $canRename && $namaBaru !== $namaLama;
+
+            if ($canRename) {
+                $rules['nama_barang']             = 'required|string|max:200';
+                $messages['nama_barang.required'] = 'Nama produk wajib diisi.';
+                $messages['nama_barang.max']      = 'Nama produk maksimal 200 karakter.';
+            }
+
+            // Alasan hanya diwajibkan ketika namanya benar-benar berubah,
+            // supaya edit tipe/satuan/stok minimum saja tidak ikut terhambat.
+            if ($isRename) {
+                $rules['keterangan']             = 'required|string|max:255';
+                $messages['keterangan.required'] = 'Alasan perubahan nama wajib diisi.';
+                $messages['keterangan.max']      = 'Alasan perubahan nama maksimal 255 karakter.';
+            }
+
+            $this->validate($request, $rules, $messages);
+
+            DB::transaction(function () use ($product, $request, $namaLama, $namaBaru, $isRename) {
+                $product->update([
+                    'nama_barang'       => $namaBaru,
+                    'id_type'           => $request->id_type,
+                    'id_unit'           => $request->id_unit,
+                    'harga_beli'        => 0,
+                    'harga_jual'        => 0,
+                    'stock_minimum'     => $request->stock_minimum,
+                    'flag_active'       => $request->flag_active
+                ]);
+
+                if ($isRename) {
+                    TProductNameHistory::create([
+                        'id_product'      => $product->id,
+                        'sku'             => $product->sku,
+                        'nama_lama'       => $namaLama,
+                        'nama_baru'       => $namaBaru,
+                        'keterangan'      => trim((string) $request->keterangan),
+                        'changed_by'      => Auth::id(),
+                        'changed_by_name' => $this->actor()
+                    ]);
+                }
+            });
+
+            if ($isRename) {
+                $this->masterLog('UBAH_NAMA_PRODUK', "User: {$this->actor()} | ID: {$id} | SKU: {$product->sku} | Nama Lama: {$namaLama} | Nama Baru: {$namaBaru} | Alasan: " . trim((string) $request->keterangan) . " | Status: SUCCESS");
+            }
 
             $this->masterLog('UBAH_PRODUK', "User: {$this->actor()} | ID: {$id} | SKU: {$product->sku} | Nama: {$product->nama_barang} | Status: SUCCESS");
             return response()->json([
                 'status' => 'success',
-                'message' => 'Data produk telah berhasil diubah.'
+                'message' => $isRename
+                    ? 'Data produk telah berhasil diubah, termasuk nama barang.'
+                    : 'Data produk telah berhasil diubah.'
             ], 200);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
