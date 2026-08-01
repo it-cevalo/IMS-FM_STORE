@@ -31,8 +31,9 @@
                             " title="Panduan">?</button>
                         </li>
 
-                        <li class="nav-item">
-                            <img src="{{asset('assets/img/logo_customer.png')}}" width="60px" height="60px" style="display:block;"/>
+                        <li class="nav-item ml-3 mr-2">
+                            <img src="{{asset('assets/img/logo_customer.png')}}" alt="{{ config('app.name') }}"
+                                 style="height:60px;width:auto;display:block;"/>
                         </li>
 
                     </ul>

@@ -47,7 +47,7 @@
     ?>
     <div class="card shadow mb-4">
         <div class="card-header py-3">
-            <img src="{{ public_path('assets/img/logo_customer.png') }}" width="300px" height="70px" />
+            <img src="{{ public_path('assets/img/logo_customer.png') }}" alt="{{ config('app.name') }}" style="height:100px;width:auto;display:block;margin-bottom:6px;" />
             <h2 class="m-0 font-weight-bold text-primary" style="text-align:center;">Report Customer Date : {{$tanggal}}
             </h2>
         </div>
