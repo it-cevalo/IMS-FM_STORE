@@ -4,8 +4,9 @@
 
 <div class="col-lg-6" style="background-color:#f5f6f7;">
     <div class="p-5">
-        <div class="text-center">
-                <img src="assets/img/logo_customer.png" width="100px" height="100px"/>
+        <div class="text-center mb-4 pb-3">
+            <img src="{{ asset('assets/img/logo_customer.png') }}" alt="{{ config('app.name') }}"
+                 style="width:160px;max-width:70%;height:auto;display:inline-block;"/>
             {{-- <h1 class="h4 text-gray-900 mb-4">SIGN IN</h1> --}}
         </div>
 
