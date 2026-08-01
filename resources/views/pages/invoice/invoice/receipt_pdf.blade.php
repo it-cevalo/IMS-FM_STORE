@@ -35,7 +35,7 @@
 
 <!-- Header -->
 <div class="header">
-    <img src="{{ public_path('assets/img/logo_customer.png') }}" style="max-width: 25%; height: auto;"><br>
+    <img src="{{ public_path('assets/img/logo_customer.png') }}" alt="{{ config('app.name') }}" style="height:80px;width:auto;"><br>
     <h2 style="margin: 0;">Strukt Pembayaran</h2>
     <small>No. Invoice: <strong>{{ $header->no_inv }}</strong></small><br>
     <small>{{ $tanggal }}</small>

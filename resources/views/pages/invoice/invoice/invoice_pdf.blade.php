@@ -42,7 +42,7 @@
 <table class="no-border" width="100%">
     <tr class="no-border">
         <td class="no-border" style="width: 60%;">
-            <img src="{{ public_path('assets/img/logo_customer.png') }}" style="max-width: 30%; height: auto;" />
+            <img src="{{ public_path('assets/img/logo_customer.png') }}" alt="{{ config('app.name') }}" style="height:90px;width:auto;display:block;" />
         </td>
         <td class="no-border text-right" style="vertical-align: bottom;">
             <h2 style="margin: 0;">INVOICE</h2>
