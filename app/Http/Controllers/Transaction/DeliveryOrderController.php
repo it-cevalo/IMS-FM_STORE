@@ -46,6 +46,8 @@ class DeliveryOrderController extends Controller
         $query = Tdo::with(['po'])->select('tdos.*');
 
         return DataTables::eloquent($query)
+            // tgl_do bisa sama persis untuk beberapa DO → id sebagai penentu urutan kedua
+            ->orderColumn('tgl_do', 'tdos.tgl_do $1, tdos.id $1')
             ->addColumn('po_id', fn($d) => $d->po->id ?? null)
             ->addColumn('code_spl', fn($d) => $d->po->code_spl ?? '-')
             ->addColumn('nama_spl', fn($d) => $d->po->nama_spl ?? '-')

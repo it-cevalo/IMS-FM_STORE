@@ -109,6 +109,7 @@ function loadDeliveryOrderData() {
         serverSide: true,
         destroy: true,
         ajax: '{{ route('delivery_order.data') }}',
+        order: [[0, 'desc']], // tanggal terbaru di paling atas
         language: {
             url: "https://cdn.datatables.net/plug-ins/1.13.7/i18n/id.json"
         },
