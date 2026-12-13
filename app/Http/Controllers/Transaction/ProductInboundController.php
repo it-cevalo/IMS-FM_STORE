@@ -252,11 +252,15 @@ class ProductInboundController extends Controller
             /** Ambil inbound yang dipilih */
             $inbounds = DB::table('tproduct_inbound')
                 ->whereIn('id', $request->items)
+                ->whereNull('sync_at')   // yg sudah dikonfirmasi dilewati
+                ->lockForUpdate()        // konfirmasi ganda menunggu
                 ->get();
 
             if ($inbounds->isEmpty()) {
                 throw new \Exception('Data inbound tidak ditemukan');
             }
+
+            $itemIds = $inbounds->pluck('id')->all();
 
             /** Simpan PO yang terlibat */
             $poIds = [];
@@ -278,6 +282,9 @@ class ProductInboundController extends Controller
                     $grouped[$key]['po_details'][] = $inbound->id_po_detail;
                     $grouped[$key]['po_ids'][]     = $inbound->id_po;
                 }
+
+                $grouped[$key]['po_qty'][$inbound->id_po_detail] =
+                    ($grouped[$key]['po_qty'][$inbound->id_po_detail] ?? 0) + $inbound->qty;
             }
 
             /** Proses stock opname */
@@ -363,28 +370,26 @@ class ProductInboundController extends Controller
                 DB::table('tproduct_inbound as i')
                     ->join('tproduct_qr as qr', function ($join) use ($latestQR) {
 
-                        $join->on(
-                            DB::raw('qr.qr_code COLLATE utf8mb4_unicode_ci'),
-                            '=',
-                            DB::raw('i.qr_code COLLATE utf8mb4_unicode_ci')
-                        )
+                        $join->on('qr.qr_code', '=', 'i.qr_code')
                         ->whereIn(
                             DB::raw('qr.id'),
                             $latestQR
                         );
 
                     })
-                    ->whereIn('i.id', $request->items)
+                    ->whereIn('i.id', $itemIds)
                     ->where('i.id_product', $product['id_product'])
                     ->update([
                         'i.id_warehouse' => $request->id_warehouse
                     ]);
                 // Update qty_received PO detail
-                DB::table('tpo_detail')
-                    ->whereIn('id', $product['po_details'])
-                    ->update([
-                        'qty_received' => DB::raw("qty_received + {$qty_in}")
-                    ]);
+                foreach ($product['po_qty'] as $poDetailId => $qty) {
+                    DB::table('tpo_detail')
+                        ->where('id', $poDetailId)
+                        ->update([
+                            'qty_received' => DB::raw('qty_received + ' . (int) $qty)
+                        ]);
+                }
 
                 $poIds = array_merge($poIds, $product['po_ids']);
             }
@@ -415,7 +420,7 @@ class ProductInboundController extends Controller
             }
     
             DB::table('tproduct_inbound')
-            ->whereIn('id', $request->items)
+            ->whereIn('id', $itemIds)
             ->update([
                 'sync_at' => now(),
                 'sync_by' => Auth::user()->id,
